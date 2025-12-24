@@ -1,0 +1,1479 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>横スクロール 逃げるゲーム</title>
+    <style>
+        /* (修正) 欠落していたスタイルを全て追加 */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start; /* 上寄せに変更 */
+            height: 100vh;
+            margin: 0;
+            background-color: #f4f4f5; /* 薄いグレーの背景 */
+            overflow: hidden; /* スクロールバーを消す */
+        }
+
+        #stats-container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 800px;
+            margin: 10px auto 5px auto;
+            font-size: 1.2em; /* 少し文字サイズを調整 */
+            font-weight: 700;
+            color: #3f3f46; /* 暗いグレーのテキスト */
+        }
+        .stat-box {
+            padding: 5px 15px;
+            border-radius: 8px;
+            background-color: #e4e4e7;
+            min-width: 120px;
+            text-align: center;
+            display: flex;
+            flex-direction: column; /* 縦並びにする */
+            gap: 2px;
+        }
+        .stat-box.timer {
+            color: #dc2626; /* 赤いタイマー */
+            font-size: 1.4em;
+            min-width: 100px;
+            justify-content: center;
+        }
+        .dist-display {
+            font-size: 0.8em;
+            color: #52525b;
+        }
+
+        #game-container {
+            width: 800px;
+            height: 600px;
+            border: 2px solid #333;
+            background-color: #fff;
+            position: relative; /* 子要素の絶対配置の基準 */
+            overflow: hidden;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .screen {
+            width: 100%;
+            height: 50%;
+            box-sizing: border-box;
+            position: relative;
+            overflow: hidden;
+            /* (追加) 背景色の変化を滑らかにする */
+            transition: background-color 0.5s ease;
+        }
+        #top-screen {
+            /* 背景画像 */
+            background-image: url('https://raw.githubusercontent.com/iputresearch02-afk/r-bgm/main/5706.png');
+            background-size: cover;     /* 画像を画面いっぱいに */
+            background-position: center; /* 中央寄せ */
+            border-bottom: 2px solid #333;
+        }
+        #bottom-screen {
+            /* 背景画像 */
+            background-image: url('https://raw.githubusercontent.com/iputresearch02-afk/r-bgm/main/5706.png');
+            background-size: cover;
+            background-position: center;
+        }
+        
+        /* プレイヤーのスタイル */
+        .player {
+            width: 50px; /* 幅を広げる */
+            height: 40px; /* 高さを調整 */
+            /* アライグマの画像 */
+            background-image: url('https://raw.githubusercontent.com/iputresearch02-afk/r-bgm/main/animal_araiguma_side.png');
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: bottom center;
+            position: absolute;
+            bottom: 10px; /* (★修正★) 8px -> 10px (GROUND_Yに合わせる) */
+            left: 100px; /* PLAYER_X_POSITION と合わせる */
+            z-index: 10; /* 障害物より手前に */
+            transition: transform 0.1s ease-out; /* 縮小アニメーション */
+        }
+        /* プレイヤー2の色味を変更 */
+        #player2 {
+            filter: hue-rotate(180deg); /* 色相を回転させて色を変える */
+        }
+
+        .ground {
+            width: 200%; /* 2倍の幅でスクロール */
+            height: 10px; /* GROUND_Y と合わせる */
+            background-color: #865c3b; /* 茶色い地面 */
+            background-image: linear-gradient(90deg, #9b6a45 50%, #865c3b 50%);
+            background-size: 50px 100%;
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            z-index: 1;
+            /* アニメーションはJSで制御 */
+            animation: scrollGround 2s linear infinite;
+            animation-play-state: paused; /* JSで 'running' にする */
+        }
+        @keyframes scrollGround {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-50%); } /* 幅の半分だけ移動してループ */
+        }
+
+        .obstacle {
+            width: 40px;
+            height: 50px; /* 仮の高さ */
+            background-color: #78350f; /* 濃い茶色 */
+            border: 3px solid #451a03;
+            position: absolute;
+            bottom: 10px; /* (★修正★) 8px -> 10px */
+            border-radius: 6px;
+            z-index: 5;
+        }
+
+        /* 落下障害物（紫ボール） */
+        .obstacle-falling {
+            width: 30px;
+            height: 30px;
+            background-image: url('https://raw.githubusercontent.com/iputresearch02-afk/r-bgm/main/pngtree-volleyball-irasutoya-style-japanese-illustration-sports-png-image_16179781.png');
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            position: absolute;
+            z-index: 5;
+        }
+        
+        /* 飛行障害物のスタイル */
+        .obstacle-flying {
+            width: 45px;
+            height: 20px;
+            background-color: #6b7280; /* グレー */
+            border: 3px solid #374151;
+            position: absolute;
+            border-radius: 4px;
+            z-index: 5;
+            transform: skewX(-15deg); /* 少し傾ける */
+        }
+
+        /* (★修正★) コインを画像に変更 */
+        .coin {
+            width: 45px; /* (★修正★) 30px -> 45px */
+            height: 45px; /* (★修正★) 30px -> 45px */
+            background-image: url('https://raw.githubusercontent.com/iputresearch02-afk/Rgame/main/shop_coin02_01.png');
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            position: absolute;
+            z-index: 5;
+            /* 元のスタイルを削除（または無効化） */
+            /* background-color: #facc15; */
+            /* border: 3px solid #ca8a04; */
+            /* border-radius: 50%; */
+            /* box-shadow: 0 0 5px #facc15; */
+        }
+
+        .item-shrink {
+            width: 28px;
+            height: 28px;
+            background-color: #67e8f9; /* 水色 */
+            border: 2px solid #0891b2;
+            position: absolute;
+            border-radius: 6px;
+            z-index: 5;
+        }
+
+        /* 無敵アイテムのスタイル */
+        .item-invincible {
+            width: 28px;
+            height: 28px;
+            background-color: #34d399; /* エメラルドグリーン */
+            border: 2px solid #059669;
+            position: absolute;
+            border-radius: 6px;
+            z-index: 5;
+            box-shadow: 0 0 10px #34d399, 0 0 5px #34d399 inset;
+        }
+
+
+        #message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 30px 50px;
+            border-radius: 12px;
+            font-size: 2em;
+            font-weight: bold;
+            text-align: center;
+            z-index: 100;
+            display: none;
+        }
+        #pause-menu {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #18181b;
+            padding: 30px 50px;
+            border-radius: 12px;
+            font-size: 2.5em;
+            font-weight: bold;
+            text-align: center;
+            z-index: 99;
+            display: none;
+            background-color: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(5px);
+        }
+        /* (追加) ポーズメニュー内のボタン用のスタイル */
+        #pause-menu button {
+            font-size: 0.6em; /* 少し小さめに */
+            padding: 8px 16px;
+            background-color: #f97316; /* オレンジ色 */
+        }
+        #pause-menu button:hover {
+            background-color: #ea580c;
+        }
+
+        button {
+            margin-top: 15px;
+            padding: 10px 20px;
+            font-size: 16px;
+            font-weight: 600;
+            color: white;
+            background-color: #2563eb;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        button:hover {
+            background-color: #1d4ed8;
+        }
+
+        /* 無敵状態のプレイヤーエフェクト */
+        .player.invincible {
+            /* 画像の場合は drop-shadow の方が綺麗ですが、box-shadowで枠を光らせる */
+            box-shadow: 0 0 15px 5px #34d399, 0 0 10px 2px #a7f3d0 inset;
+            animation: pulseInvincible 0.5s infinite alternate;
+            border-radius: 50%; /* 光るエフェクトを丸くする */
+        }
+        @keyframes pulseInvincible {
+            from { transform: scale(1); }
+            to { transform: scale(1.05); }
+        }
+
+        /* フローティングスコア表示 */
+        .floating-score {
+            position: absolute;
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #16a34a; /* 緑色 */
+            opacity: 0;
+            animation: fadeUp 1s ease-out;
+            z-index: 20;
+            pointer-events: none; /* クリックを透過 */
+            text-shadow: 1px 1px 2px white;
+        }
+        .floating-score.coin {
+            color: #d97706; /* オレンジ色 */
+        }
+        @keyframes fadeUp {
+            0% { transform: translateY(0); opacity: 1; }
+            100% { transform: translateY(-30px); opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+    <!-- BGMオーディオタグ -->
+    <audio id="bgm" loop>
+        <source src="https://raw.githubusercontent.com/iputresearch02-afk/r-bgm/main/MusMus-BGM-109.mp3" type="audio/mpeg">
+        Your browser does not support the audio element.
+    </audio>
+
+    <!-- (修正) 欠落していた stats-container のHTMLをここに追加 -->
+    <div id="stats-container">
+        <div class="stat-box">
+            <div>P1 Score: <span id="score-p1-value">0</span></div>
+            <div class="dist-display">Dist: <span id="dist-p1-value">0</span>m</div>
+        </div>
+        <div class="stat-box timer">TIME: <span id="time-value">60</span></div>
+        <div class="stat-box">
+            <div>P2 Score: <span id="score-p2-value">0</span></div>
+            <div class="dist-display">Dist: <span id="dist-p2-value">0</span>m</div>
+        </div>
+    </div>
+
+    <div id="game-container">
+        <!-- (修正) 欠落していたHTML要素をここに追加 -->
+        <!-- 上画面 -->
+        <div id="top-screen" class="screen">
+            <div id="player1" class="player"></div>
+            <div class="ground"></div>
+        </div>
+        <!-- 下画面 -->
+        <div id="bottom-screen" class="screen">
+            <div id="player2" class="player"></div>
+            <div class="ground"></div>
+        </div>
+
+        <div id="message-box">
+            <p id="message-text"></p>
+            <!-- (追加) 勝敗決定時のリセットボタン -->
+            <button id="end-reset-button">もう一度</button>
+        </div>
+        <div id="pause-menu">
+            <p>PAUSED</p>
+            <!-- (追加) ポーズメニュー内にリセットボタンを設置 -->
+            <button id="pause-reset-button">やり直す</button>
+        </div>
+    </div>
+
+
+    <script>
+        // --- DOM要素の取得 ---
+        // (修正) DOMContentLoaded で取得するように変更
+        let player1, player2, topScreen, bottomScreen, ground1, ground2, 
+            scoreP1El, scoreP2El, distP1El, distP2El, timeEl, messageBox, messageText, 
+            pauseMenu, pauseResetButton, endResetButton, statsContainer;
+        let bgm; // BGM要素
+
+        let SCREEN_WIDTH = 800; // デフォルト値
+        let bgmStarted = false; // BGM再生開始フラグ
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            player1 = document.getElementById('player1');
+            player2 = document.getElementById('player2');
+            topScreen = document.getElementById('top-screen');
+            bottomScreen = document.getElementById('bottom-screen');
+            ground1 = topScreen.querySelector('.ground');
+            ground2 = bottomScreen.querySelector('.ground');
+            scoreP1El = document.getElementById('score-p1-value');
+            scoreP2El = document.getElementById('score-p2-value');
+            distP1El = document.getElementById('dist-p1-value'); // (新規)
+            distP2El = document.getElementById('dist-p2-value'); // (新規)
+            timeEl = document.getElementById('time-value');
+            messageBox = document.getElementById('message-box');
+            messageText = document.getElementById('message-text');
+            pauseMenu = document.getElementById('pause-menu');
+            pauseResetButton = document.getElementById('pause-reset-button');
+            endResetButton = document.getElementById('end-reset-button');
+            statsContainer = document.getElementById('stats-container');
+            bgm = document.getElementById('bgm'); // BGM要素取得
+            
+            // (修正) DOM読み込み後に screen-width を設定
+            if(topScreen) {
+                SCREEN_WIDTH = topScreen.clientWidth;
+            }
+
+            // (修正) イベントリスナーを DOM 読み込み後に設定
+            document.addEventListener('keydown', (e) => {
+                keysPressed[e.key] = true;
+                if (e.key === ' ') {
+                    e.preventDefault(); // スペースキーでのスクロールを防止
+                    togglePause();
+                }
+                // (★新規★) 最初のキー入力でBGM再生を試みる（自動再生ポリシー対策）
+                if (!bgmStarted && bgm) {
+                    bgm.play().then(() => {
+                        bgmStarted = true;
+                    }).catch(error => {
+                        console.log("BGM autoplay blocked, waiting for interaction.");
+                    });
+                }
+            });
+
+            document.addEventListener('keyup', (e) => {
+                keysPressed[e.key] = false;
+                
+                // (★新規★) 可変ジャンプ：キーを離した時の処理
+                if (e.key === 'w') {
+                    if (playerState.p1.velY > 5) { // 上昇中なら
+                        playerState.p1.velY = 5; // 上昇を緩やかにする
+                    }
+                }
+                if (e.key === 'ArrowUp') {
+                    if (playerState.p2.velY > 5) {
+                        playerState.p2.velY = 5;
+                    }
+                }
+            });
+
+            // (修正) リセットボタンのリスナーを DOM 読み込み後に設定
+            if(pauseResetButton) {
+                pauseResetButton.addEventListener('click', resetGame);
+            }
+            if(endResetButton) {
+                endResetButton.addEventListener('click', resetGame);
+            }
+
+            // (修正) DOM 読み込み完了後にゲームを開始
+            resetGame();
+        });
+
+
+        // --- ゲーム設定 ---
+        const GRAVITY = -0.5; // (修正) ゆっくりジャンプ
+        const JUMP_STRENGTH = 10; // (★修正★) 15 -> 10 ジャンプをさらに低く
+        const PLAYER_SPEED = 5;
+        const GROUND_Y = 10; // (★修正★) 8 -> 10 (地面の高さに合わせる)
+        // (★修正★) プレイヤーのサイズを変更
+        const PLAYER_WIDTH = 50;
+        const PLAYER_HEIGHT = 40;
+        const PLAYER_X_POSITION = 100;
+        const PENALTY_DURATION = 30; // 0.5秒 (60fps換算)
+        const COIN_SCORE = 300;
+        const FALLING_SPEED = 4; // 落下障害物の速度
+        const SHRINK_DURATION = 180; // 3秒 (60fps換算)
+        const INVINCIBLE_DURATION = 300; // (★新規★) 5秒 (60fps換算)
+        
+        // (★修正★) 見た目の位置を下げるオフセット (9 -> 8)
+        const VISUAL_OFFSET_Y = 8;
+
+        // スクロール速度
+        const INITIAL_WORLD_SPEED = 3;
+        const MAX_WORLD_SPEED = 12;
+        const SPEED_INCREASE_INTERVAL = 1000;
+        const SPEED_INCREASE_AMOUNT = 0.5;
+        let worldSpeed = INITIAL_WORLD_SPEED;
+        let nextSpeedUpScore = SPEED_INCREASE_INTERVAL;
+
+        // 障害物の設定
+        const OBSTACLE_MIN_GAP = 800;
+        const OBSTACLE_MAX_GAP = 2000;
+        const OBSTACLE_FALLING_MIN_GAP = 1000;
+        const OBSTACLE_FALLING_MAX_GAP = 2500;
+        
+        // (★新規★) 飛行障害物の設定
+        const OBSTACLE_FLYING_MIN_GAP = 900;
+        const OBSTACLE_FLYING_MAX_GAP = 2200;
+
+        // コインの設定
+        const COIN_MIN_GAP = 400;
+        const COIN_MAX_GAP = 1200;
+        
+        // 縮小アイテムの設定
+        const SHRINK_ITEM_MIN_GAP = 3000;
+        const SHRINK_ITEM_MAX_GAP = 6000;
+
+        // (★新規★) 無敵アイテムの設定
+        const INVINCIBLE_ITEM_MIN_GAP = 5000;
+        const INVINCIBLE_ITEM_MAX_GAP = 10000;
+
+        // (新規) 背景色セット
+        const backgroundSets = [
+            { top: '#67e8f9', bottom: '#fecaca' }, // (修正) 濃い色
+            { top: '#fde047', bottom: '#d9f99d' }, // (修正) 濃い色
+            { top: '#a5b4fc', bottom: '#fda4af' }, // (修正) 濃い色
+            { top: '#fca5a5', bottom: '#67e8f9' }, // (修正) 濃い色
+            { top: '#d9f99d', bottom: '#fde047' }  // (修正) 濃い色
+        ];
+        let currentBgIndex = 0;
+
+
+        // --- ゲーム状態 ---
+        let scoreP1 = 0;
+        let scoreP2 = 0;
+        let distP1 = 0; // (★新規★) 距離P1
+        let distP2 = 0; // (★新規★) 距離P2
+        let isGameRunning = false;
+        let isPaused = false;
+        let animationFrameId = null;
+        let keysPressed = {};
+        let timeRemaining = 60;
+        let timerInterval = null;
+
+        const playerState = {
+            p1: { el: player1, y: GROUND_Y, velY: 0, isJumping: false, jumpCount: 0, isPenalized: false, penaltyTimer: 0, x: PLAYER_X_POSITION, 
+                  isShrunk: false, shrinkTimer: 0,
+                  isInvincible: false, invincibleTimer: 0 }, // (★新規★) 無敵状態を追加
+            p2: { el: player2, y: GROUND_Y, velY: 0, isJumping: false, jumpCount: 0, isPenalized: false, penaltyTimer: 0, x: PLAYER_X_POSITION,
+                  isShrunk: false, shrinkTimer: 0,
+                  isInvincible: false, invincibleTimer: 0 }  // (★新規★) 無敵状態を追加
+        };
+
+        // 障害物の状態
+        let obstaclesState = {
+            top: [],
+            bottom: [],
+            topFalling: [],
+            bottomFalling: [],
+            topFlying: [], // (★新規★)
+            bottomFlying: [], // (★新規★)
+            topCoins: [],
+            bottomCoins: [],
+            topShrinkItems: [], // <-- 縮小アイテム配列を追加
+            bottomShrinkItems: [], // <-- 縮小アイテム配列を追加
+            topInvincibleItems: [], // (★新規★)
+            bottomInvincibleItems: [] // (★新規★)
+        };
+        // 次の障害物生成までのカウントダウン
+        let nextObstacleIn = {
+            top: 500,
+            bottom: 600,
+            topFalling: 1500,
+            bottomFalling: 1600,
+            topFlying: 1800, // (★新規★)
+            bottomFlying: 1900, // (★新規★)
+            topCoin: 600,
+            bottomCoin: 650,
+            topShrinkItem: 2000, // <-- 縮小アイテムタイマーを追加
+            bottomShrinkItem: 2100, // <-- 縮小アイテムタイマーを追加
+            topInvincibleItem: 4000, // (★新規★)
+            bottomInvincibleItem: 4100 // (★新規★)
+        };
+
+        // --- キー入力 ---
+        /* (修正) DOMContentLoaded に移動 */
+
+
+        // --- メインゲームループ ---
+        function gameLoop() {
+            if (!isGameRunning || isPaused) return;
+
+            // プレイヤー処理
+            handlePlayerInput(playerState.p1, 'w');
+            handlePlayerInput(playerState.p2, 'ArrowUp');
+            
+            updatePlayerPhysics(playerState.p1);
+            updatePlayerPhysics(playerState.p2);
+
+            drawPlayer(playerState.p1);
+            drawPlayer(playerState.p2);
+            
+            // スコア更新 (距離もここで更新)
+            updateScore();
+            
+            // タイマー更新 (ペナルティ/アイテム)
+            updateTimers();
+
+            // ワールド（障害物）更新
+            updateWorld('top', topScreen, playerState.p1);
+            updateWorld('bottom', bottomScreen, playerState.p2);
+
+            // 落下障害物の更新
+            updateFallingWorld('top', topScreen, playerState.p1);
+            updateFallingWorld('bottom', bottomScreen, playerState.p2);
+
+            // (★新規★) 飛行障害物の更新
+            updateFlyingWorld('top', topScreen, playerState.p1);
+            updateFlyingWorld('bottom', bottomScreen, playerState.p2);
+
+            // コインの更新
+            updateCoins('top', topScreen, playerState.p1);
+            updateCoins('bottom', bottomScreen, playerState.p2);
+            
+            // 縮小アイテムの更新 (新規追加)
+            updateShrinkItems('top', topScreen, playerState.p1);
+            updateShrinkItems('bottom', bottomScreen, playerState.p2);
+
+            // (★新規★) 無敵アイテムの更新
+            updateInvincibleItems('top', topScreen, playerState.p1);
+            updateInvincibleItems('bottom', bottomScreen, playerState.p2);
+
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // --- スコア処理 ---
+        function updateScore() {
+            // 距離の更新 (ペナルティ中は進まない)
+            const distanceIncrement = worldSpeed / 60; // フレームあたりの距離 (適当なスケール)
+
+            if (!playerState.p1.isPenalized) {
+                scoreP1 += 1; // 生存ボーナス的なスコア加算
+                distP1 += distanceIncrement;
+                if(scoreP1El) scoreP1El.textContent = scoreP1;
+                if(distP1El) distP1El.textContent = Math.floor(distP1);
+            }
+            if (!playerState.p2.isPenalized) {
+                scoreP2 += 1;
+                distP2 += distanceIncrement;
+                if(scoreP2El) scoreP2El.textContent = scoreP2;
+                if(distP2El) distP2El.textContent = Math.floor(distP2);
+            }
+            
+            // 速度と背景の更新
+            let currentMaxScore = Math.max(scoreP1, scoreP2);
+            if (currentMaxScore >= nextSpeedUpScore) {
+                if (worldSpeed < MAX_WORLD_SPEED) {
+                    worldSpeed += SPEED_INCREASE_AMOUNT;
+                    updateGroundAnimationSpeed();
+                }
+                // (新規) 背景色を変更 - ※背景画像があるため見えない可能性がありますがロジックは残します
+                changeBackground();
+                
+                nextSpeedUpScore += SPEED_INCREASE_INTERVAL;
+            }
+        }
+        
+        // (新規) --- 背景色変更処理 ---
+        function changeBackground() {
+            currentBgIndex = (currentBgIndex + 1) % backgroundSets.length;
+            const newColors = backgroundSets[currentBgIndex];
+            /* 背景画像が設定されているため、背景色を変えても画像の後ろになります */
+            /* 必要であれば background-image を none にするか、画像を変える処理が必要です */
+            /* 今回は「背景を画像に変更」が優先されているため、色は変わりませんがコードは維持します */
+            if (topScreen) topScreen.style.backgroundColor = newColors.top;
+            if (bottomScreen) bottomScreen.style.backgroundColor = newColors.bottom;
+        }
+
+        // (★新規★) --- フローティングスコア表示 ---
+        function showFloatingScore(playerEl, text, type = 'obstacle') {
+            if (!playerEl || !playerEl.parentNode) return;
+
+            const scoreEl = document.createElement('div');
+            scoreEl.className = 'floating-score';
+            if (type === 'coin') {
+                scoreEl.classList.add('coin');
+            }
+            scoreEl.textContent = text;
+            
+            // プレイヤーの親要素 (screen) に追加
+            playerEl.parentNode.appendChild(scoreEl);
+
+            // プレイヤーのY座標 (bottom) を基準にする
+            const playerBottom = parseFloat(playerEl.style.bottom || '0');
+            scoreEl.style.left = (playerEl.offsetLeft) + 'px';
+            scoreEl.style.bottom = (playerBottom + 35) + 'px'; // プレイヤーの少し上
+
+            // 1秒後に削除
+            setTimeout(() => {
+                if (scoreEl.parentNode) {
+                    scoreEl.parentNode.removeChild(scoreEl);
+                }
+            }, 1000);
+        }
+
+        // --- ペナルティと縮小タイマーの更新処理 ---
+        function updateTimers() {
+            // Player 1
+            if (playerState.p1.isPenalized) {
+                playerState.p1.penaltyTimer--;
+                if (playerState.p1.penaltyTimer <= 0) {
+                    playerState.p1.isPenalized = false;
+                    // (修正) el の存在チェック
+                    if (playerState.p1.el) playerState.p1.el.style.opacity = '1';
+                }
+            }
+            // Player 1 縮小タイマー
+            if (playerState.p1.isShrunk) {
+                playerState.p1.shrinkTimer--;
+                if (playerState.p1.shrinkTimer <= 0) {
+                    playerState.p1.isShrunk = false;
+                    // (修正) el の存在チェック
+                    if (playerState.p1.el) playerState.p1.el.style.transform = 'scale(1)';
+                }
+            }
+            // (★新規★) Player 1 無敵タイマー
+            if (playerState.p1.isInvincible) {
+                playerState.p1.invincibleTimer--;
+                if (playerState.p1.invincibleTimer <= 0) {
+                    playerState.p1.isInvincible = false;
+                    if (playerState.p1.el) playerState.p1.el.classList.remove('invincible');
+                }
+            }
+
+            // Player 2
+            if (playerState.p2.isPenalized) {
+                playerState.p2.penaltyTimer--;
+                if (playerState.p2.penaltyTimer <= 0) {
+                    playerState.p2.isPenalized = false;
+                    // (修正) el の存在チェック
+                    if (playerState.p2.el) playerState.p2.el.style.opacity = '1';
+                }
+            }
+            // Player 2 縮小タイマー
+            if (playerState.p2.isShrunk) {
+                playerState.p2.shrinkTimer--;
+                if (playerState.p2.shrinkTimer <= 0) {
+                    playerState.p2.isShrunk = false;
+                    // (修正) el の存在チェック
+                    if (playerState.p2.el) playerState.p2.el.style.transform = 'scale(1)';
+                }
+            }
+            // (★新規★) Player 2 無敵タイマー
+            if (playerState.p2.isInvincible) {
+                playerState.p2.invincibleTimer--;
+                if (playerState.p2.invincibleTimer <= 0) {
+                    playerState.p2.isInvincible = false;
+                    if (playerState.p2.el) playerState.p2.el.classList.remove('invincible');
+                }
+            }
+        }
+
+        function updatePlayerPhysics(player) {
+            // (修正) el がなければ物理演算しない
+            if (!player.el) return;
+
+            // 重力を適用
+            player.y += player.velY;
+            player.velY += GRAVITY;
+
+            // 地面に着地したか
+            if (player.y < GROUND_Y) {
+                player.y = GROUND_Y;
+                player.velY = 0;
+                player.isJumping = false;
+                player.jumpCount = 0; // ジャンプ回数をリセット
+            }
+        }
+
+        function handlePlayerInput(player, jumpKey) {
+            // ジャンプ (2段ジャンプまで)
+            if (keysPressed[jumpKey] && player.jumpCount < 2) {
+                player.velY = JUMP_STRENGTH;
+                player.isJumping = true;
+                player.jumpCount++;
+                keysPressed[jumpKey] = false; // 1回押したらキーをリセット (押しっぱなし防止)
+            }
+        }
+
+        // --- 落下障害物の移動と生成 ---
+        function updateFallingWorld(screenKey, screenEl, player) {
+            if (!screenEl) return;
+            let screenObstacles = obstaclesState[screenKey + 'Falling'];
+            
+            // 1. 既存の障害物を移動
+            for (let i = screenObstacles.length - 1; i >= 0; i--) {
+                let ob = screenObstacles[i];
+                ob.y -= FALLING_SPEED; // 落下
+                ob.x -= worldSpeed; // 横スクロール
+                ob.el.style.bottom = ob.y + 'px';
+                ob.el.style.left = ob.x + 'px';
+
+                // 画面外 (下または左) に出たら削除
+                if (ob.y + ob.height < 0 || ob.x + ob.width < 0) {
+                    ob.el.remove();
+                    screenObstacles.splice(i, 1);
+                }
+            }
+
+            // 3. 新しい障害物を生成
+            nextObstacleIn[screenKey + 'Falling'] -= worldSpeed;
+            if (nextObstacleIn[screenKey + 'Falling'] <= 0) {
+                generateFallingObstacle(screenKey, screenEl);
+                nextObstacleIn[screenKey + 'Falling'] = Math.random() * (OBSTACLE_FALLING_MAX_GAP - OBSTACLE_FALLING_MIN_GAP) + OBSTACLE_FALLING_MIN_GAP;
+            }
+
+            // 4. 当たり判定 (落下障害物専用)
+            checkCollisions(player, screenObstacles, screenKey);
+
+            // (★新規★) 乗り越えたか判定
+            for (let i = screenObstacles.length - 1; i >= 0; i--) {
+                let ob = screenObstacles[i];
+                // プレイヤーのX座標を通過し、まだスコア加算されていなければ
+                if (!ob.scored && (ob.x + ob.width) < player.x) {
+                    if (screenKey === 'top') {
+                        scoreP1 += 100;
+                        showFloatingScore(player.el, "+100");
+                    } else {
+                        scoreP2 += 100;
+                        showFloatingScore(player.el, "+100");
+                    }
+                    ob.scored = true;
+                }
+            }
+        }
+
+        // --- 落下障害物の生成 ---
+        function generateFallingObstacle(screenKey, screenEl) {
+            const size = 30;
+            const x = Math.random() * SCREEN_WIDTH;
+            const y = screenEl.clientHeight; // 画面の上端から
+
+            const el = document.createElement('div');
+            el.className = 'obstacle-falling';
+            el.style.left = x + 'px';
+            el.style.bottom = y + 'px';
+            el.style.width = size + 'px';
+            el.style.height = size + 'px';
+
+            screenEl.appendChild(el);
+            
+            obstaclesState[screenKey + 'Falling'].push({
+                el: el,
+                x: x,
+                y: y,
+                width: size,
+                height: size,
+                scored: false // (★新規★) スコア加算済みフラグ
+            });
+        }
+        
+        // (★新規★) --- 飛行障害物の移動と生成 ---
+        function updateFlyingWorld(screenKey, screenEl, player) {
+            if (!screenEl) return;
+            let screenObstacles = obstaclesState[screenKey + 'Flying'];
+            
+            // 1. 既存の障害物を移動
+            for (let i = screenObstacles.length - 1; i >= 0; i--) {
+                let ob = screenObstacles[i];
+                ob.x -= worldSpeed; // 横スクロール
+                ob.el.style.left = ob.x + 'px';
+
+                // 画面外 (左) に出たら削除
+                if (ob.x + ob.width < 0) {
+                    ob.el.remove();
+                    screenObstacles.splice(i, 1);
+                }
+            }
+
+            // 3. 新しい障害物を生成
+            nextObstacleIn[screenKey + 'Flying'] -= worldSpeed;
+            if (nextObstacleIn[screenKey + 'Flying'] <= 0) {
+                generateFlyingObstacle(screenKey, screenEl);
+                nextObstacleIn[screenKey + 'Flying'] = Math.random() * (OBSTACLE_FLYING_MAX_GAP - OBSTACLE_FLYING_MIN_GAP) + OBSTACLE_FLYING_MIN_GAP;
+            }
+
+            // 4. 当たり判定 (飛行障害物専用)
+            checkCollisions(player, screenObstacles, screenKey);
+
+            // 5. 乗り越えたか判定
+            for (let i = screenObstacles.length - 1; i >= 0; i--) {
+                let ob = screenObstacles[i];
+                if (!ob.scored && (ob.x + ob.width) < player.x) {
+                    if (screenKey === 'top') {
+                        scoreP1 += 100;
+                        showFloatingScore(player.el, "+100");
+                    } else {
+                        scoreP2 += 100;
+                        showFloatingScore(player.el, "+100");
+                    }
+                    ob.scored = true;
+                }
+            }
+        }
+
+        // (★新規★) --- 飛行障害物の生成 ---
+        function generateFlyingObstacle(screenKey, screenEl, player) {
+            const width = 45;
+            const height = 20;
+            const x = SCREEN_WIDTH;
+            // 空中のランダムな高さ (地面+30px ～ 画面上端-30px)
+            const y = Math.random() * (screenEl.clientHeight - height - (GROUND_Y + 30) - 30) + (GROUND_Y + 30);
+
+            const el = document.createElement('div');
+            el.className = 'obstacle-flying';
+            el.style.left = x + 'px';
+            el.style.bottom = y + 'px';
+            el.style.width = width + 'px';
+            el.style.height = height + 'px';
+
+            screenEl.appendChild(el);
+            
+            obstaclesState[screenKey + 'Flying'].push({
+                el: el,
+                x: x,
+                y: y,
+                width: width,
+                height: height,
+                scored: false
+            });
+        }
+
+        // --- 縮小アイテムの生成 (新規追加) ---
+        function generateShrinkItem(screenKey, screenEl) {
+            const width = 28;
+            const height = 28;
+            const x = SCREEN_WIDTH;
+            const y = Math.random() * (screenEl.clientHeight - height - GROUND_Y) + GROUND_Y;
+
+            const el = document.createElement('div');
+            el.className = 'item-shrink';
+            el.style.left = x + 'px';
+            el.style.width = width + 'px';
+            el.style.height = height + 'px';
+            el.style.bottom = y + 'px';
+
+            screenEl.appendChild(el);
+            
+            obstaclesState[screenKey + 'ShrinkItems'].push({
+                el: el,
+                x: x,
+                y: y,
+                width: width,
+                height: height
+            });
+        }
+        
+        // (★新規★) --- 無敵アイテムの生成 ---
+        function generateInvincibleItem(screenKey, screenEl) {
+            const width = 28;
+            const height = 28;
+            const x = SCREEN_WIDTH;
+            const y = Math.random() * (screenEl.clientHeight - height - GROUND_Y) + GROUND_Y;
+
+            const el = document.createElement('div');
+            el.className = 'item-invincible'; // CSS
+            el.style.left = x + 'px';
+            el.style.width = width + 'px';
+            el.style.height = height + 'px';
+            el.style.bottom = y + 'px';
+
+            screenEl.appendChild(el);
+            
+            obstaclesState[screenKey + 'InvincibleItems'].push({
+                el: el,
+                x: x,
+                y: y,
+                width: width,
+                height: height
+            });
+        }
+
+        // --- 縮小アイテムの移動と生成 (新規追加) ---
+        function updateShrinkItems(screenKey, screenEl, player) {
+            if (!screenEl) return;
+            let screenItems = obstaclesState[screenKey + 'ShrinkItems'];
+            
+            // 1. 既存のアイテムを移動
+            for (let i = screenItems.length - 1; i >= 0; i--) {
+                let item = screenItems[i];
+                item.x -= worldSpeed;
+                item.el.style.left = item.x + 'px';
+
+                if (item.x + item.width < 0) {
+                    item.el.remove();
+                    screenItems.splice(i, 1);
+                }
+            }
+
+            // 3. 新しいアイテムを生成
+            nextObstacleIn[screenKey + 'ShrinkItem'] -= worldSpeed;
+            if (nextObstacleIn[screenKey + 'ShrinkItem'] <= 0) {
+                generateShrinkItem(screenKey, screenEl);
+                nextObstacleIn[screenKey + 'ShrinkItem'] = Math.random() * (SHRINK_ITEM_MAX_GAP - SHRINK_ITEM_MIN_GAP) + SHRINK_ITEM_MIN_GAP;
+            }
+
+            // 4. 当たり判定 (縮小アイテム専用)
+            checkShrinkItemCollisions(player, screenItems, screenKey);
+        }
+
+        // (★新規★) --- 無敵アイテムの移動と生成 ---
+        function updateInvincibleItems(screenKey, screenEl, player) {
+            if (!screenEl) return;
+            let screenItems = obstaclesState[screenKey + 'InvincibleItems'];
+            
+            // 1. 既存のアイテムを移動
+            for (let i = screenItems.length - 1; i >= 0; i--) {
+                let item = screenItems[i];
+                item.x -= worldSpeed;
+                item.el.style.left = item.x + 'px';
+
+                if (item.x + item.width < 0) {
+                    item.el.remove();
+                    screenItems.splice(i, 1);
+                }
+            }
+
+            // 3. 新しいアイテムを生成
+            nextObstacleIn[screenKey + 'InvincibleItem'] -= worldSpeed;
+            if (nextObstacleIn[screenKey + 'InvincibleItem'] <= 0) {
+                generateInvincibleItem(screenKey, screenEl);
+                nextObstacleIn[screenKey + 'InvincibleItem'] = Math.random() * (INVINCIBLE_ITEM_MAX_GAP - INVINCIBLE_ITEM_MIN_GAP) + INVINCIBLE_ITEM_MIN_GAP;
+            }
+
+            // 4. 当たり判定 (無敵アイテム専用)
+            checkInvincibleItemCollisions(player, screenItems, screenKey);
+        }
+
+        // --- コインの生成 ---
+        function generateCoin(screenKey, screenEl) {
+            const size = 45; // (★修正★) 画像に合わせてサイズ調整 (25 -> 45)
+            const x = SCREEN_WIDTH;
+            // 地面より少し上から、画面上端より少し下までのランダムな高さ
+            const y = Math.random() * (screenEl.clientHeight - size - GROUND_Y - 20) + (GROUND_Y + 10);
+
+            const el = document.createElement('div');
+            el.className = 'coin';
+            el.style.left = x + 'px';
+            el.style.width = size + 'px';
+            el.style.height = size + 'px';
+            el.style.bottom = y + 'px';
+
+            screenEl.appendChild(el);
+            
+            obstaclesState[screenKey + 'Coins'].push({
+                el: el,
+                x: x,
+                y: y,
+                width: size,
+                height: size
+            });
+        }
+        
+        // --- コインの移動と生成 ---
+        function updateCoins(screenKey, screenEl, player) {
+            if (!screenEl) return;
+            let screenCoins = obstaclesState[screenKey + 'Coins'];
+            
+            // 1. 既存のコインを移動
+            for (let i = screenCoins.length - 1; i >= 0; i--) {
+                let coin = screenCoins[i];
+                coin.x -= worldSpeed;
+                coin.el.style.left = coin.x + 'px';
+
+                // 画面外 (左) に出たら削除
+                if (coin.x + coin.width < 0) {
+                    coin.el.remove();
+                    screenCoins.splice(i, 1);
+                }
+            }
+
+            // 3. 新しいコインを生成
+            nextObstacleIn[screenKey + 'Coin'] -= worldSpeed;
+            if (nextObstacleIn[screenKey + 'Coin'] <= 0) {
+                generateCoin(screenKey, screenEl);
+                nextObstacleIn[screenKey + 'Coin'] = Math.random() * (COIN_MAX_GAP - COIN_MIN_GAP) + COIN_MIN_GAP;
+            }
+
+            // 4. 当たり判定 (コイン専用)
+            checkCoinCollisions(player, screenCoins, screenKey);
+        }
+
+
+        // --- 横スクロール障害物の移動と生成 ---
+        function updateWorld(screenKey, screenEl, player) {
+            if (!screenEl) return;
+            let screenObstacles = obstaclesState[screenKey];
+            
+            // 1. 既存の障害物を移動
+            for (let i = screenObstacles.length - 1; i >= 0; i--) {
+                let ob = screenObstacles[i];
+                ob.x -= worldSpeed;
+                ob.el.style.left = ob.x + 'px';
+
+                // 画面外 (左) に出たら削除
+                if (ob.x + ob.width < 0) {
+                    ob.el.remove();
+                    screenObstacles.splice(i, 1);
+                }
+            }
+
+            // 3. 新しい障害物を生成
+            nextObstacleIn[screenKey] -= worldSpeed;
+            if (nextObstacleIn[screenKey] <= 0) {
+                generateObstacle(screenKey, screenEl);
+                nextObstacleIn[screenKey] = Math.random() * (OBSTACLE_MAX_GAP - OBSTACLE_MIN_GAP) + OBSTACLE_MIN_GAP;
+            }
+
+            // 4. 当たり判定
+            checkCollisions(player, screenObstacles, screenKey);
+
+            // (★新規★) 乗り越えたか判定
+            for (let i = screenObstacles.length - 1; i >= 0; i--) {
+                let ob = screenObstacles[i];
+                // プレイヤーのX座標を通過し、まだスコア加算されていなければ
+                if (!ob.scored && (ob.x + ob.width) < player.x) {
+                    if (screenKey === 'top') {
+                        scoreP1 += 100;
+                        showFloatingScore(player.el, "+100");
+                    } else {
+                        scoreP2 += 100;
+                        showFloatingScore(player.el, "+100");
+                    }
+                    ob.scored = true;
+                }
+            }
+        }
+
+        // --- 横スクロール障害物の生成 ---
+        function generateObstacle(screenKey, screenEl) {
+            const minHeight = 20;
+            const maxHeight = 80;
+            const height = Math.random() * (maxHeight - minHeight) + minHeight;
+            const width = Math.random() * (50 - 20) + 20;
+            const x = SCREEN_WIDTH;
+
+            const el = document.createElement('div');
+            el.className = 'obstacle';
+            el.style.left = x + 'px';
+            el.style.width = width + 'px';
+            el.style.height = height + 'px';
+            el.style.bottom = GROUND_Y + 'px';
+
+            screenEl.appendChild(el);
+            
+            obstaclesState[screenKey].push({
+                el: el,
+                x: x,
+                y: GROUND_Y,
+                width: width,
+                height: height,
+                scored: false // (★新規★) スコア加算済みフラグ
+            });
+        }
+        
+        // 当たり判定 (AABB)
+        function checkCollision(rect1, rect2) {
+            // (修正) 縮小状態を考慮
+            let rect1Width = rect1.isShrunk ? rect1.width * 0.6 : rect1.width;
+            let rect1Height = rect1.isShrunk ? rect1.height * 0.6 : rect1.height;
+            let rect1X = rect1.isShrunk ? rect1.x + (rect1.width - rect1Width) / 2 : rect1.x;
+            let rect1Y = rect1.isShrunk ? rect1.y + (rect1.height - rect1Height) / 2 : rect1.y;
+
+            return (
+                rect1X < rect2.x + rect2.width &&
+                rect1X + rect1Width > rect2.x &&
+                rect1Y < rect2.y + rect2.height &&
+                rect1Y + rect1Height > rect2.y
+            );
+        }
+
+        // (★新規★) --- 無敵アイテムとの当たり判定 ---
+        function checkInvincibleItemCollisions(player, items, screenKey) {
+            if (!player.el) return;
+
+            const playerRect = { 
+                x: player.x,
+                y: player.y, 
+                width: PLAYER_WIDTH, 
+                height: PLAYER_HEIGHT,
+                isShrunk: player.isShrunk
+            };
+
+            for (let i = items.length - 1; i >= 0; i--) {
+                const item = items[i];
+                if (checkCollision(playerRect, item)) {
+                    // 衝突！ (アイテム獲得)
+                    
+                    if (screenKey === 'top') {
+                        playerState.p1.isInvincible = true;
+                        playerState.p1.invincibleTimer = INVINCIBLE_DURATION;
+                        playerState.p1.el.classList.add('invincible');
+                    } else { // 'bottom'
+                        playerState.p2.isInvincible = true;
+                        playerState.p2.invincibleTimer = INVINCIBLE_DURATION;
+                        playerState.p2.el.classList.add('invincible');
+                    }
+
+                    item.el.remove();
+                    items.splice(i, 1);
+                    
+                    break;
+                }
+            }
+        }
+
+        // --- 縮小アイテムとの当たり判定 (新規追加) ---
+        function checkShrinkItemCollisions(player, items, screenKey) {
+            if (!player.el) return;
+
+            const playerRect = { 
+                x: player.x,
+                y: player.y, 
+                width: PLAYER_WIDTH, 
+                height: PLAYER_HEIGHT,
+                isShrunk: player.isShrunk
+            };
+
+            for (let i = items.length - 1; i >= 0; i--) {
+                const item = items[i];
+                if (checkCollision(playerRect, item)) {
+                    // 衝突！ (アイテム獲得)
+                    
+                    if (screenKey === 'top') {
+                        playerState.p1.isShrunk = true;
+                        playerState.p1.shrinkTimer = SHRINK_DURATION;
+                        playerState.p1.el.style.transform = 'scale(0.6)';
+                    } else { // 'bottom'
+                        playerState.p2.isShrunk = true;
+                        playerState.p2.shrinkTimer = SHRINK_DURATION;
+                        playerState.p2.el.style.transform = 'scale(0.6)';
+                    }
+
+                    item.el.remove();
+                    items.splice(i, 1);
+                    
+                    break;
+                }
+            }
+        }
+        
+        // --- コインとの当たり判定 ---
+        function checkCoinCollisions(player, coins, screenKey) {
+            if (!player.el) return;
+
+            const playerRect = { 
+                x: player.x,
+                y: player.y, 
+                width: PLAYER_WIDTH, 
+                height: PLAYER_HEIGHT,
+                isShrunk: player.isShrunk
+            };
+
+            for (let i = coins.length - 1; i >= 0; i--) {
+                const coin = coins[i];
+                if (checkCollision(playerRect, coin)) {
+                    // 衝突！ (コイン獲得)
+                    
+                    if (screenKey === 'top') {
+                        scoreP1 += COIN_SCORE;
+                        showFloatingScore(player.el, `+${COIN_SCORE}`, 'coin'); // (★修正★)
+                    } else { // 'bottom'
+                        scoreP2 += COIN_SCORE;
+                        showFloatingScore(player.el, `+${COIN_SCORE}`, 'coin'); // (★修正★)
+                    }
+
+                    coin.el.remove();
+                    coins.splice(i, 1);
+                    
+                    break;
+                }
+            }
+        }
+
+        // 障害物との当たり判定
+        function checkCollisions(player, obstacles, screenKey) {
+            // (修正) el がなければ当たり判定しない
+            if (!player.el) return;
+
+            // ペナルティ中は無敵 (当たり判定をスキップ)
+            if (player.isPenalized) return;
+            
+            const playerRect = { 
+                x: player.x,
+                y: player.y, 
+                width: PLAYER_WIDTH, 
+                height: PLAYER_HEIGHT,
+                isShrunk: player.isShrunk
+            };
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const ob = obstacles[i];
+                if (checkCollision(playerRect, ob)) {
+                    // 衝突！
+                    
+                    // (★修正★) 無敵状態の判定を追加
+                    if (player.isInvincible) {
+                        // 無敵の場合：障害物を破壊するだけ
+                        ob.el.remove();
+                        obstacles.splice(i, 1);
+                        break;
+                    } else {
+                        // 通常の場合：ペナルティを受ける
+                        if (screenKey === 'top') {
+                            if (!playerState.p1.isPenalized) {
+                                playerState.p1.isPenalized = true;
+                                playerState.p1.penaltyTimer = PENALTY_DURATION;
+                                playerState.p1.el.style.opacity = '0.5';
+                            }
+                        } else {
+                            if (!playerState.p2.isPenalized) {
+                                playerState.p2.isPenalized = true;
+                                playerState.p2.penaltyTimer = PENALTY_DURATION;
+                                playerState.p2.el.style.opacity = '0.5';
+                            }
+                        }
+                        ob.el.remove();
+                        obstacles.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // (★新規★) --- 描画処理 (見た目の調整を追加) ---
+        function drawPlayer(player) {
+            // (修正) el がなければ描画しない
+            if (!player.el) return;
+            
+            // VISUAL_OFFSET_Y 分だけ下げて表示 (物理座標より下に描画)
+            player.el.style.bottom = (player.y - VISUAL_OFFSET_Y) + 'px';
+            player.el.style.left = player.x + 'px';
+        }
+
+        function endGame() {
+            isGameRunning = false;
+            if(animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+            if(timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            if (bgm) bgm.pause(); // (★新規★) BGM停止
+            
+            stopGroundScroll();
+
+            let winnerMessage = "";
+            if (scoreP1 > scoreP2) {
+                winnerMessage = `P1 WIN!<br><small>P1: ${scoreP1} vs P2: ${scoreP2}</small>`;
+            } else if (scoreP2 > scoreP1) {
+                winnerMessage = `P2 WIN!<br><small>P1: ${scoreP1} vs P2: ${scoreP2}</small>`;
+            } else {
+                winnerMessage = `DRAW!<br><small>P1: ${scoreP1} vs P2: ${scoreP2}</small>`;
+            }
+
+            if (messageText) messageText.innerHTML = winnerMessage;
+            if (messageBox) messageBox.style.display = 'block';
+            if(statsContainer) statsContainer.style.display = 'none'; // (★新規★) スコア表示を隠す
+        }
+
+        function startGroundScroll() {
+            if (ground1) ground1.style.animationPlayState = 'running';
+            if (ground2) ground2.style.animationPlayState = 'running';
+            updateGroundAnimationSpeed();
+        }
+
+        function stopGroundScroll() {
+            if (ground1) ground1.style.animationPlayState = 'paused';
+            if (ground2) ground2.style.animationPlayState = 'paused';
+        }
+
+        function updateGroundAnimationSpeed() {
+            // 速度が上がるとアニメーション時間（duration）は短くなる
+            const duration = 2 / (worldSpeed / INITIAL_WORLD_SPEED);
+            if (ground1) ground1.style.animationDuration = `${duration}s`;
+            if (ground2) ground2.style.animationDuration = `${duration}s`;
+        }
+
+
+        function togglePause() {
+            if (!isGameRunning && timeRemaining > 0) return; // ゲームオーバー時はポーズ不可
+            
+            isPaused = !isPaused;
+            if (isPaused) {
+                if (timerInterval) clearInterval(timerInterval);
+                if (bgm) bgm.pause(); // (★新規★) BGM一時停止
+                // (修正) el の存在チェック
+                if (ground1) ground1.style.animationPlayState = 'paused';
+                if (ground2) ground2.style.animationPlayState = 'paused';
+                if (pauseMenu) pauseMenu.style.display = 'block';
+            } else {
+                startTimer();
+                if (bgm) bgm.play(); // (★新規★) BGM再開
+                // (修正) el の存在チェック
+                if (ground1) ground1.style.animationPlayState = 'running';
+                if (ground2) ground2.style.animationPlayState = 'running';
+                if (pauseMenu) pauseMenu.style.display = 'none';
+                gameLoop(); // ループを再開
+            }
+        }
+
+        function startTimer() {
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (!isPaused && isGameRunning) {
+                    timeRemaining--;
+                    if(timeEl) timeEl.textContent = timeRemaining;
+                    if (timeRemaining <= 0) {
+                        endGame();
+                    }
+                }
+            }, 1000);
+        }
+
+
+        // --- ゲームのリセット/初期化 ---
+        function resetGame() {
+            // (修正) プレイヤー要素をここで再割り当て
+            playerState.p1.el = player1;
+            playerState.p2.el = player2;
+            
+            scoreP1 = 0;
+            scoreP2 = 0;
+            distP1 = 0;
+            distP2 = 0;
+            timeRemaining = 60;
+            worldSpeed = INITIAL_WORLD_SPEED;
+            nextSpeedUpScore = SPEED_INCREASE_INTERVAL;
+            isGameRunning = true;
+            isPaused = false;
+            keysPressed = {};
+            currentBgIndex = 0; // (新規) 背景インデックスをリセット
+            bgmStarted = false; // (★新規★) BGM開始フラグをリセット
+
+            // (修正) el の存在チェック
+            if(scoreP1El) scoreP1El.textContent = '0';
+            if(scoreP2El) scoreP2El.textContent = '0';
+            if(distP1El) distP1El.textContent = '0';
+            if(distP2El) distP2El.textContent = '0';
+            if(timeEl) timeEl.textContent = '60';
+            if(messageBox) messageBox.style.display = 'none';
+            if(pauseMenu) pauseMenu.style.display = 'none';
+            if(statsContainer) statsContainer.style.display = 'flex'; // (★新規★) スコア表示を元に戻す
+
+            // (新規) 背景色をリセット
+            // (★修正★) 背景画像を設定しているので、背景色は見えませんが、ロジックとしては残します
+            if(topScreen) topScreen.style.backgroundColor = '#b3e5fc';
+            if(bottomScreen) bottomScreen.style.backgroundColor = '#ffcdd2';
+
+            // すべての障害物・アイテムエレメントを削除
+            document.querySelectorAll('.obstacle, .obstacle-falling, .obstacle-flying, .coin, .item-shrink, .item-invincible').forEach(el => { // (★修正★) .item-invincible 追加
+                if(el.parentNode) el.parentNode.removeChild(el);
+            });
+
+
+            // 障害物・アイテム配列をリセット
+            obstaclesState = {
+                top: [], bottom: [],
+                topFalling: [], bottomFalling: [],
+                topFlying: [], bottomFlying: [], // (★新規★)
+                topCoins: [], bottomCoins: [],
+                topShrinkItems: [], bottomShrinkItems: [], // (★新規★)
+                topInvincibleItems: [], bottomInvincibleItems: [] // (★新規★)
+            };
+
+            // 次の障害物タイミングをリセット
+            nextObstacleIn = {
+                top: 500, bottom: 600,
+                topFalling: 1500, bottomFalling: 1600,
+                topFlying: 1800, bottomFlying: 1900, // (★新規★)
+                topCoin: 600, bottomCoin: 650,
+                topShrinkItem: 2000, bottomShrinkItem: 2100, // (★新規★)
+                topInvincibleItem: 4000, // (★修正★)
+                bottomInvincibleItem: 4100 // (★修正★)
+            };
+            
+            // プレイヤーの状態をリセット
+            Object.keys(playerState).forEach(key => {
+                let p = playerState[key];
+                p.y = GROUND_Y;
+                p.velY = 0;
+                p.isJumping = false;
+                p.jumpCount = 0;
+                p.isPenalized = false;
+                p.penaltyTimer = 0;
+                p.isShrunk = false; // (★新規★)
+                p.shrinkTimer = 0; // (★新規★)
+                p.isInvincible = false; // (★新規★)
+                p.invincibleTimer = 0; // (★新規★)
+                // (修正) el の存在チェック
+                if (p.el) {
+                    p.el.style.opacity = '1';
+                    p.el.style.transform = 'scale(1)'; // (★新規★)
+                    p.el.classList.remove('invincible'); // (★新規★)
+                    // (★修正★) 初期配置もオフセットを考慮
+                    p.el.style.bottom = (p.y - VISUAL_OFFSET_Y) + 'px';
+                    p.el.style.left = PLAYER_X_POSITION + 'px';
+                }
+            });
+
+            // 地面のアニメーションをリセット・開始
+            updateGroundAnimationSpeed();
+
+            // タイマーとゲームループを開始
+            startTimer();
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+            }
+            gameLoop();
+
+            // (★新規★) BGM再生開始（自動再生ポリシーによりブロックされる可能性あり）
+            if (bgm) {
+                bgm.currentTime = 0;
+                bgm.play().then(() => {
+                    bgmStarted = true;
+                }).catch(error => {
+                    console.log("BGM autoplay blocked, waiting for interaction.");
+                });
+            }
+        }
+        
+    </script>
+</body>
+</html>
